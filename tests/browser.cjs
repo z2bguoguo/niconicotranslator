@@ -35,10 +35,18 @@ async function run() {
     page.setDefaultTimeout(8000);
     page.on('pageerror',e=>console.log(e.message));
     await page.route('**/*',route=>{
+      if (route.request().url().includes('live.nicovideo.jp')) return route.fulfill({
+        contentType:'text/html; charset=utf-8',body:`<!doctype html><meta charset=utf-8>
+        <form><input name="comment" type="text" class="comment-text-box" placeholder="コメントする">
+        <button type="submit">コメント</button></form>
+        <div data-name="comment" role="tabpanel"><div role="row" data-comment-type="normal">
+        <span role="gridcell"><span class="comment-text">生放送だね</span></span></div></div>
+        <div id="comment-layer-container"><canvas></canvas></div>`
+      });
       if (route.request().url().includes('nv-comment.')) return route.fulfill({headers:{'access-control-allow-origin':'*'},json:{data:{threads:[{comments:[
         {vposMs:5000,body:'面白いね'},{vposMs:8000,body:'面白いね'},{vposMs:70000,body:'未来の弾幕'}
       ]}]}}});
-      return route.fulfill({contentType:'text/html',body:`<html><body>
+      return route.fulfill({contentType:'text/html; charset=utf-8',body:`<html><head><meta charset=utf-8></head><body>
       <h1>動画</h1><p>今日の記事</p><p>今日の記事</p>
       <textarea placeholder="コメントを入力">我的评论</textarea>
       <input type="password" name="comment" value="秘密の暗証">
@@ -72,6 +80,13 @@ async function run() {
     await options.reload();
     await options.waitForSelector('#stats:not(:empty)');
     assert.match(await options.locator('#stats').innerText,/待补词条 1 条/);
+    await page.goto('https://live.nicovideo.jp/watch/lv2');
+    await page.waitForFunction(()=>document.querySelector('.comment-text').textContent==='译生放送だね');
+    await page.locator('input[name=comment]').fill('我的评论');
+    await page.locator('button[data-nico-ui]').click();
+    await page.waitForFunction(()=>document.querySelector('input').value==='私のコメント');
+    assert.equal(sent.filter(t=>t==='我的评论').length,2);
+    assert.equal(sent.filter(t=>t==='生放送だね').length,1);
     console.log('Browser checks passed');
   } finally {await ctx.close();}
 }
