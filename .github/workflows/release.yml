@@ -1,0 +1,49 @@
+name: Chrome extension
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check extension
+        run: |
+          for f in extension/*.js; do node --check "$f"; done
+          node --test tests/core.test.js
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install chromium
+          node tests/browser.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: niconico-translator
+          path: extension/
+  publish:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish new manifest version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -er .version extension/manifest.json)
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          file="niconico-translator-$version.zip"
+          (cd extension && zip -qr "../$file" .)
+          sha256sum "$file" > "$file.sha256"
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Niconico Translator $tag" \
+            --notes "解压 ZIP，在 chrome://extensions 开启开发者模式，加载包含 manifest.json 的目录。点击扩展图标配置翻译服务。" "$file" "$file.sha256"

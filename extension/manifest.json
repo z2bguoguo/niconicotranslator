@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Niconico Translator · 简体中文",
+  "description": "本地汉化 Niconico 界面，按需流式翻译正文、弹幕和评论，点击即可将评论草稿译为日语。",
+  "version": "1.0.0",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "options_page": "options.html",
+  "action": {"default_title": "Niconico 翻译设置"},
+  "background": {"service_worker":"worker.js"},
+  "content_scripts": [
+    {
+      "matches": ["https://*.nicovideo.jp/watch/*","https://www.nicovideo.jp/*"],
+      "js": ["player.js"], "world": "MAIN", "run_at": "document_start"
+    },
+    {
+      "matches": ["https://*.nicovideo.jp/*"],
+      "exclude_matches": ["https://account.nicovideo.jp/*","https://secure.nicovideo.jp/*","https://payment.nicovideo.jp/*"],
+      "js": ["dictionary.js","content.js"], "run_at": "document_start"
+    }
+  ]
+}

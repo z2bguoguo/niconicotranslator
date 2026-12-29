@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><title>Niconico 翻译设置</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.6 system-ui,sans-serif;color:#15283e;background:#f3f6fa;margin:36px auto;padding:0 16px;max-width:760px}
+h1{font-size:26px;margin:4px 0}h2{font-size:17px;margin:0 0 12px}p,small{color:#536880;margin:6px 0 14px}
+section,footer{background:white;border:1px solid #dce4ed;border-radius:16px;padding:20px;margin:16px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px}
+input:not([type=checkbox]),select,button{font:inherit;padding:9px;border:1px solid #cedae6;border-radius:8px;background:white;color:inherit}
+input:not([type=checkbox]),select{display:block;width:100%;margin:4px 0 12px}input[type=checkbox]{accent-color:#066bba;vertical-align:middle;width:17px;height:17px}
+button{cursor:pointer;padding:8px 16px;margin:3px 4px 3px 0}button:hover{background:#edf5ff}button[type=submit]{background:#096bb7;color:white}
+footer{position:sticky;bottom:8px;box-shadow:0 4px 24px #1232}output{color:#075b99}#error{color:#b24516}
+</style></head>
+<body>
+<small>NICONICO TRANSLATOR　/　简体中文</small>
+<h1>翻译设置</h1><p>内置词典离线可用。开启在线翻译后，未命中的可见文本和预取内容会发送至你指定的接口。</p>
+<form id="prefs">
+<section><h2>翻译范围</h2>
+<div class="grid">
+<label><input type="checkbox" id="page"> 界面与文章</label>
+<label><input type="checkbox" id="bullet"> 画面弹幕</label>
+<label><input type="checkbox" id="comments"> 评论列表</label>
+<label><input type="checkbox" id="compose"> 显示「译为日语」</label>
+</div>
+<p>只有手动点击按钮时才读取评论草稿。译文会填回原框，由你确认发送。</p>
+<div class="grid">
+<label>弹幕预取（秒）<input type="number" id="seconds" min="0" max="180" required></label>
+<label>可见评论后预取（条）<input type="number" id="count" min="0" max="200" required></label>
+<label>每批最多（条）<input type="number" id="batch" min="1" max="128" required></label>
+</div>
+<small>直播只能翻译已经收到的内容。评论预取范围受页面实际加载条数限制。</small></section>
+<section><h2>在线服务</h2>
+<label><input type="checkbox" id="ai"> 开启在线翻译</label>
+<p>请使用可信的 OpenAI 兼容接口，按服务商用量计费。密钥保存在本机 Chrome 扩展存储中。</p>
+<label>完整 Chat Completions 地址<input type="url" id="endpoint" required></label>
+<div class="grid"><label>模型名称<input id="model" required></label>
+<label>API Key<input type="password" id="key" autocomplete="off" placeholder="本地服务可留空"></label></div>
+<label>推理控制<select id="thinking">
+<option value="auto">自动匹配常见模型</option><option value="off">不附加参数（兼容模式）</option>
+<option value="qwen">enable_thinking = false</option><option value="deepseek">thinking.type = disabled</option>
+<option value="none">reasoning_effort = none</option></select></label>
+<small>如果接口拒绝额外参数，请选择兼容模式。更换接口时请重新填写密钥。</small><div id="error"></div></section>
+<section><h2>本地数据</h2>
+<label><input type="checkbox" id="debug"> 调试模式 · 记录词典未收录的网页原文</label>
+<p>记录可能包含标题和正文，请在分享前检查。关闭开关后保留已有记录。</p>
+<div id="stats"></div>
+<button type="button" id="download">导出 JSON</button>
+<button type="button" id="clearMissing">清空记录</button>
+<button type="button" id="clearCache">清空翻译缓存</button>
+</section>
+<footer><button type="submit">保存设置</button> <output id="status"></output></footer>
+</form>
+<script src="dictionary.js"></script><script src="core.js"></script><script src="options.js"></script></body></html>

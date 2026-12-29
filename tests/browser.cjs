@@ -1,0 +1,78 @@
+// Uses only synthetic pages and a loopback model. Never contacts Niconico or a paid API.
+const {chromium}=require('playwright');
+const http=require('node:http');
+const assert=require('node:assert/strict');
+const path=require('node:path').resolve('extension');
+const sent=[];
+const server=http.createServer(async(req,res)=>{
+  if(req.method==='OPTIONS') {res.writeHead(204,{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'content-type'});return res.end();}
+  let data='';
+  for await(const chunk of req) data+=chunk;
+  const body=JSON.parse(data);
+  const items=body.messages[1].content.split('\n').map(row=>JSON.parse(row));
+  sent.push(...items.map(r=>r[1]));
+  res.writeHead(200,{'Content-Type':'text/event-stream','Access-Control-Allow-Origin':'*'});
+  for (const [i,text] of items) {
+    const content=JSON.stringify([i,text==='我的评论'?'私のコメント':'译'+text])+'\n';
+    res.write('data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\n');
+    await new Promise(r=>setTimeout(r,60));
+  }
+  res.end('data: [DONE]\n\n');
+});
+async function run() {
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const ctx=await chromium.launchPersistentContext('',{channel:'chromium',headless:true,args:[
+    '--disable-extensions-except='+path,'--load-extension='+path
+  ]});
+  try {
+    const sw=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
+    const origin=new URL(sw.url()).host;
+    const options=await ctx.newPage();
+    await options.goto('chrome-extension://'+origin+'/options.html');
+    await options.waitForSelector('#stats:not(:empty)');
+    await sw.evaluate(port=>chrome.storage.local.set({ai:true,debug:true,count:1,endpoint:'http://127.0.0.1:'+port+'/v1/chat/completions'}),server.address().port);
+    const page=await ctx.newPage();
+    page.setDefaultTimeout(8000);
+    page.on('pageerror',e=>console.log(e.message));
+    await page.route('**/*',route=>{
+      if (route.request().url().includes('nv-comment.')) return route.fulfill({headers:{'access-control-allow-origin':'*'},json:{data:{threads:[{comments:[
+        {vposMs:5000,body:'面白いね'},{vposMs:8000,body:'面白いね'},{vposMs:70000,body:'未来の弾幕'}
+      ]}]}}});
+      return route.fulfill({contentType:'text/html',body:`<html><body>
+      <h1>動画</h1><p>今日の記事</p><p>今日の記事</p>
+      <textarea placeholder="コメントを入力">我的评论</textarea>
+      <input type="password" name="comment" value="秘密の暗証">
+      <input autocomplete="cc-number" value="秘密のカード">
+      <div contenteditable="true">秘密の入力</div>
+      <video data-name="video-content"></video>
+      <div data-name="comment"><canvas></canvas></div>
+      <div style="height:30px;overflow:auto">${['最初の行','次の行','最後の行'].map(t=>'<div style="height:50px" class="comment-text">'+t+'</div>').join('')}</div>
+      </body></html>`});
+    });
+    await page.goto('https://www.nicovideo.jp/watch/sm1');
+    await page.evaluate(()=>fetch('https://nv-comment.nicovideo.jp/v1/threads').then(res=>res.json()));
+    await page.waitForFunction(()=>document.querySelector('h1').textContent==='视频' && document.querySelectorAll('p')[1].textContent==='译今日の記事');
+    await page.waitForFunction(()=>document.querySelectorAll('.comment-text')[1].textContent==='译次の行');
+    await page.waitForFunction(()=>{
+      const c=document.querySelector('canvas').getContext('2d');
+      return c.measureText('面白いね').width===c.measureText('译面白いね').width;
+    });
+    assert.equal(sent.filter(t=>t==='今日の記事').length,1);
+    assert.equal(sent.filter(t=>t==='面白いね').length,1);
+    assert(!sent.some(t=>/秘密|我的评论|未来|最後/.test(t)));
+    assert.equal(await page.locator('button[data-nico-ui]').count(),1);
+    await page.locator('button[data-nico-ui]').click();
+    await page.waitForFunction(()=>document.querySelector('textarea').value==='私のコメント');
+    await page.evaluate(()=>Object.defineProperty(document.querySelector('video'),'currentTime',{value:65}));
+    await page.waitForTimeout(1400);
+    assert(sent.includes('未来の弾幕'));
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('p').textContent==='译今日の記事');
+    assert.equal(sent.filter(t=>t==='今日の記事').length,1);
+    await options.reload();
+    await options.waitForSelector('#stats:not(:empty)');
+    assert.match(await options.locator('#stats').innerText,/待补词条 1 条/);
+    console.log('Browser checks passed');
+  } finally {await ctx.close();}
+}
+run().catch(e=>{console.error(e,sent);process.exitCode=1;}).finally(()=>server.close());
