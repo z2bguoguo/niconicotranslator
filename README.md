@@ -70,9 +70,9 @@
 **运行测试**　使用 Node.js 22 或更高版本。浏览器测试使用本机模拟接口，无需付费密钥。
 
 ```sh
-node --test tests/core.test.js
+node --test tests/*.test.js
 npm install --no-save --ignore-scripts playwright@1.56.1
-npx playwright install chromium
+npx playwright install --with-deps chromium
 node tests/browser.cjs
 ```
 

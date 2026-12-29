@@ -11,7 +11,7 @@
   const safe=el=>el && el.isConnected && !unsafePage() && !el.closest(excluded)
     && !el.closest('form:has(input[type=password],input[autocomplete^="cc-"])');
   const live=location.hostname==='live.nicovideo.jp';
-  let port, cfg, path=location.pathname, timeline=[], lastTick=0, flushTimer, commentTimer;
+  let port, cfg, path=location.pathname, timeline=[], lastTick=null, flushTimer, commentTimer;
   const bodies=new Set(), cache=new Map(), waiting=new Map(), drafts=new Map();
   const changed=new WeakMap(), rows=new Set(), pageNodes=new Map(), visible=new Set();
   const buttons=new WeakMap(), staged=new Map(), missing=new Set();
@@ -41,7 +41,11 @@
         cfg=settings;
         emit('nico-enable',cfg.bullet);
         if (!cfg.bullet) emit('nico-render',null);
-        if (first) {scan(document.documentElement); tick();}
+        if (first) {
+          if (document.documentElement) roots.add(document.documentElement);
+          idle ??= requestIdleCallback(drain,{timeout:200});
+          tick();
+        }
         else {cache.clear(); reset(); scan(document.documentElement);}
         return;
       }
@@ -96,6 +100,14 @@
       if (attr) el.setAttribute(attr,out);
       else node.data=out;
     }
+    if (el.tagName==='TITLE') {
+      if (cfg.page) {
+        const title=localize(text);
+        if (title!==undefined) apply(title);
+        else request(text,'page',apply);
+      }
+      return;
+    }
     if (!attr && el.closest(bulletSelector)) {
       request(text,'bullet',apply); return;
     }
@@ -107,8 +119,8 @@
       updateComments();
       return;
     }
-    if (!cfg.page) return;
     if (el.matches('h1,h2') && text==='コメントリスト') el.closest('section')?.setAttribute('data-nico-list','');
+    if (!cfg.page) return;
     const local=localize(text);
     if (local!==undefined) {apply(local);return;}
     const parts=text.match(/[\s\S]{1,1800}(?![\uDC00-\uDFFF])/g)||[];
@@ -141,7 +153,9 @@
         if (seen) left=cfg.count;
         else if (left>0) left--;
         else continue;
-        const raw=node.data, text=raw.trim(), el=node.parentElement;
+        const el=node.parentElement;
+        if (!safe(el)) continue;
+        const raw=node.data, text=raw.trim();
         if (changed.get(node)?.['']===raw) continue;
         request(text,cfg.comments?'comments':'bullet',value=>{
           if (live) draw(text,value);
@@ -191,11 +205,18 @@
     el.after(b);
   }
   function scan(root) {
-    if (!root?.isConnected || !cfg || unsafePage()) return;
+    if (!root?.isConnected || !cfg || unsafePage() || root.parentElement?.closest(excluded)) return;
     if (root.nodeType===3) return translateNode(root);
     if (root.nodeType!==1) return;
     function visit(el) {
-      if (el.matches(editable)) {addButton(el);return false;}
+      if (el.matches(editable)) {
+        addButton(el);
+        // 只查表翻译已知的搜索提示，不读取表单值，也不改动评论框识别标志。
+        if (cfg.page && el.matches('input[type=search],input[data-scope=combobox],input[type=text]') &&
+            ['動画を検索','キーワードで検索','キーワード','タグを検索'].includes(el.placeholder))
+          el.placeholder=localize(el.placeholder);
+        return false;
+      }
       if (el.matches(excluded)) return false;
       for (const attr of ['title','aria-label','alt']) if (el.hasAttribute(attr)) translateNode(el,attr);
       return true;
@@ -207,7 +228,7 @@
     while (walker.nextNode()) if (walker.currentNode.nodeType===3) translateNode(walker.currentNode);
   }
   function reset() {
-    rendered.clear();lastTick=0;observer.disconnect(); visible.clear(); pageNodes.clear(); rows.clear();
+    rendered.clear();lastTick=null;observer.disconnect(); visible.clear(); pageNodes.clear(); rows.clear();
     document.querySelectorAll('button[data-nico-ui]').forEach(b=>b.remove());
   }
   function route() {
@@ -224,7 +245,7 @@
       }
     }
     timeline.sort((a,b)=>a[0]-b[0]);
-    lastTick=0;
+    lastTick=null;
   });
   document.addEventListener('nico-drawn',e=>{
     const t=e.detail;
@@ -237,7 +258,7 @@
     const video=document.querySelector('video[data-name=video-content]')||document.querySelector('video');
     if (!video) return;
     const now=video.currentTime;
-    if (lastTick && Math.abs(now-lastTick)<0.5) return;
+    if (lastTick!==null && Math.abs(now-lastTick)<0.5) return;
     lastTick=now;
     let lo=0,hi=timeline.length;
     while (lo<hi) {
