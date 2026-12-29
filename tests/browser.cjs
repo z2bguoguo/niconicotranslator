@@ -72,9 +72,16 @@ async function run() {
     assert.equal(await page.locator('button[data-nico-ui]').count(),1);
     await page.locator('button[data-nico-ui]').click();
     await page.waitForFunction(()=>document.querySelector('textarea').value==='私のコメント');
-    await page.evaluate(()=>Object.defineProperty(document.querySelector('video'),'currentTime',{value:65}));
-    await page.waitForTimeout(1400);
-    assert(sent.includes('未来の弾幕'));
+    // Use native media state shared with the isolated content script.
+    // A JavaScript expando on the main-world wrapper is invisible to it.
+    assert.equal(await page.evaluate(()=>{
+      const video=document.querySelector('video');
+      video.currentTime=65;
+      video.dispatchEvent(new Event('seeked'));
+      return video.currentTime;
+    }),65);
+    for (let i=0;i<60 && !sent.includes('未来の弾幕');i++) await page.waitForTimeout(100);
+    assert.equal(sent.filter(t=>t==='未来の弾幕').length,1);
     await page.reload();
     await page.waitForFunction(()=>document.querySelector('p').textContent==='译今日の記事');
     assert.equal(sent.filter(t=>t==='今日の記事').length,1);

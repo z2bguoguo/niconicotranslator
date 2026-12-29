@@ -291,6 +291,9 @@
     }
     if (roots.size) idle ??= requestIdleCallback(drain,{timeout:200});
   }).observe(document,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['title','aria-label','alt','placeholder']});
+  document.addEventListener('seeked',e=>{
+    if (cfg && e.target instanceof HTMLVideoElement) { lastTick=null; tick(); }
+  },true);
   setInterval(()=>{if(cfg) tick();},500);
   setInterval(()=>{
     for (const el of pageNodes.keys()) if (!el.isConnected) {
