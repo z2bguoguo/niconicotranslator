@@ -87,7 +87,7 @@ async function run() {
     assert.equal(sent.filter(t=>t==='今日の記事').length,1);
     await options.reload();
     await options.waitForSelector('#stats:not(:empty)');
-    assert.match(await options.locator('#stats').innerText,/待补词条 1 条/);
+    assert.match(await options.locator('#stats').innerText(),/待补词条 1 条/);
     await page.goto('https://live.nicovideo.jp/watch/lv2');
     await page.waitForFunction(()=>document.querySelector('.comment-text').textContent==='译生放送だね');
     await page.locator('input[name=comment]').fill('我的评论');
