@@ -31,7 +31,7 @@ footer{position:sticky;bottom:8px;box-shadow:0 4px 24px #1232}output{color:#075b
 <section><h2>在线服务</h2>
 <label><input type="checkbox" id="ai"> 开启在线翻译</label>
 <p>请使用可信的 OpenAI 兼容接口，按服务商用量计费。密钥保存在本机 Chrome 扩展存储中。</p>
-<label>完整 Chat Completions 地址<input type="url" id="endpoint" required></label>
+<label>基础地址或完整 Chat Completions 地址<input type="url" id="endpoint" required></label><p id="preview" style="overflow-wrap:anywhere"></p>
 <div class="grid"><label>模型名称<input id="model" required></label>
 <label>API Key<input type="password" id="key" autocomplete="off" placeholder="本地服务可留空"></label></div>
 <label>推理控制<select id="thinking">
@@ -40,12 +40,18 @@ footer{position:sticky;bottom:8px;box-shadow:0 4px 24px #1232}output{color:#075b
 <option value="none">reasoning_effort = none</option></select></label>
 <small>如果接口拒绝额外参数，请选择兼容模式。更换接口时请重新填写密钥。</small><div id="error"></div></section>
 <section><h2>本地数据</h2>
-<label><input type="checkbox" id="debug"> 调试模式 · 记录词典未收录的网页原文</label>
+<label><input type="checkbox" id="debug"> 调试模式 · 记录运行日志和词典未收录的网页原文</label>
 <p>记录可能包含标题和正文，请在分享前检查。关闭开关后保留已有记录。</p>
 <div id="stats"></div>
 <button type="button" id="download">导出 JSON</button>
 <button type="button" id="clearMissing">清空记录</button>
 <button type="button" id="clearCache">清空翻译缓存</button>
+</section>
+<section><h2>运行日志</h2>
+<small>开启调试模式并保存后，记录本次浏览器会话最近 300 条事件。日志不包含密钥、域名、正文或草稿。词条原文通过上方的 JSON 单独导出。</small>
+<pre id="logs" style="background:#14283d;color:#ebf6ff;border-radius:10px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:330px;overflow:auto;font:13px/1.7 monospace"></pre>
+<button type="button" id="exportLogs">导出日志 JSONL</button>
+<button type="button" id="clearLogs">清空日志</button>
 </section>
 <footer><button type="submit">保存设置</button> <output id="status"></output></footer>
 </form>

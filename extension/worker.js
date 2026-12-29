@@ -7,7 +7,26 @@ const ready=chrome.storage.local.get(defaults).then(value=>{config=value;});
 const pending=new Map(), ports=new Set(), active=new Set();
 let timer, blocked=0;
 
+// Serialize writes so parallel batches cannot overwrite one another's logs.
+let writes=Promise.resolve(), batchId=0;
+function debug(event,fields={}) {
+  if (!config?.debug) return;
+  const entry={time:new Date().toISOString(),event,...fields};
+  console.debug('[Niconico Translator]',entry);
+  writes=writes.then(async()=>{
+    const {logs=[]}=await chrome.storage.session.get('logs');
+    await chrome.storage.session.set({logs:[...logs.slice(-299),entry]});
+  }).catch(()=>console.warn('无法写入调试日志'));
+}
+function targetInfo(url,cfg) {
+  const path=url.pathname.match(/(?:\/compatible-mode)?\/v[\d.]+\/chat\/completions\/?$|\/chat\/completions\/?$/i)?.[0];
+  const model=/^[a-z0-9._:-]{1,72}$/i.test(cfg.model) && !/^sk-/i.test(cfg.model) &&
+    !(cfg.key && cfg.model.includes(cfg.key)) ? cfg.model : '[隐藏]';
+  return {model,path:path||'[自定义路径]',autoCompleted:new URL(cfg.endpoint).pathname!==url.pathname};
+}
+
 function report(error='') {
+  if (error) debug('错误',{error});
   chrome.storage.session.set({error});
 }
 chrome.storage.onChanged.addListener(async (_,area)=>{
@@ -55,17 +74,23 @@ async function receive(port,message) {
     transaction('missing','readwrite',s=>texts.forEach(t=>s.put(1,t))).catch(()=>report('调试记录写入失败'));
   if (kind==='missing') return;
   const jobs=texts.map(t=>queue(port,t,draft,draft?0:kind==='page'?2:1)).filter(Boolean);
-  if (!jobs.length) return;
+  let hits=0;
+  if (!jobs.length) {
+    if (texts.length) debug('合并重复请求',{kind,items:texts.length});
+    return;
+  }
   if (!draft) {
     try {
       await transaction('cache','readonly',store=>{
         for (const job of jobs) {
           const req=store.get(job.id);
-          req.onsuccess=()=>{ if (req.result) finish(job,req.result); };
+          req.onsuccess=()=>{ if (req.result) { hits++; finish(job,req.result); } };
         }
       });
     } catch { report('缓存读取失败'); }
   }
+  debug('队列',{kind,items:texts.length,merged:texts.length-jobs.length,cacheHits:hits,
+    online:config.ai,cooldown:Math.max(0,Math.ceil((blocked-Date.now())/1000))});
   for (const job of jobs) {
     if (!config.ai || Date.now()<blocked) finish(job,null,config.ai?'接口暂时不可用，请检查设置':'请先开启在线翻译');
     else job.state='ready';
@@ -111,28 +136,41 @@ async function translate(batch,cfg) {
   const controller=new AbortController();
   active.add(controller);
   const timeout=setTimeout(()=>controller.abort(),90000);
-  let failure='模型未返回有效译文';
+  let failure='模型未返回有效译文，请检查 SSE 和 JSONL 输出';
+  const id=++batchId, start=Date.now();
+  let status=0, delivered=0, problem='';
   try {
     const url=apiURL(cfg.endpoint);
+    const body=payload(cfg,batch.map(j=>j.text),batch[0].draft);
+    debug('请求',{id,...targetInfo(url,cfg),items:batch.length,direction:batch[0].draft?'ja':'zh',
+      thinking:body.enable_thinking===false?'enable_thinking=false':body.thinking?.type||body.reasoning_effort||'default'});
     const headers={'Content-Type':'application/json'};
     if (cfg.key) headers.Authorization='Bearer '+cfg.key;
     const res=await fetch(url,{method:'POST',redirect:'error',credentials:'omit',headers,
-      signal:controller.signal,body:JSON.stringify(payload(cfg,batch.map(j=>j.text),batch[0].draft))});
-    if (!res.ok) throw Error('HTTP '+res.status);
+      signal:controller.signal,body:JSON.stringify(body)});
+    status=res.status;
+    if (!res.ok) {
+      problem=httpProblem(status,await res.json().catch(()=>null));
+      throw Error(problem);
+    }
     await decode(res.body,(i,value)=>{
       const job=batch[i];
       if (!job || pending.get(job.id)!==job || cfg!==config) return;
+      if (++delivered===1) debug('首条译文',{id,ms:Date.now()-start});
       if (!job.draft) transaction('cache','readwrite',s=>{s.put(value,job.id);}).catch(()=>report('缓存空间不足或写入失败'));
       finish(job,value);
     });
     if (batch.some(job=>pending.get(job.id)===job)) report(failure);
+    else if (cfg===config) report();
   } catch(e) {
     if (cfg===config) {
-      failure=e.name==='AbortError'?'请求超时':e.message;
+      failure=problem || (e.name==='AbortError'?'请求超时':status?'流式响应格式异常或连接中断':'连接失败，请检查接口地址、网络和域名授权');
       report(failure);
       blocked=Date.now()+30000;
     }
   } finally {
+    if (cfg===config) debug('批次结束',{id,status,delivered,total:batch.length,ms:Date.now()-start,
+      ...(delivered<batch.length?{error:failure}:{})});
     clearTimeout(timeout);
     for (const job of batch) finish(job,null,failure);
     active.delete(controller);

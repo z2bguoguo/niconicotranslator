@@ -6,10 +6,15 @@ const path=require('node:path').resolve('extension');
 const sent=[];
 const server=http.createServer(async(req,res)=>{
   if(req.method==='OPTIONS') {res.writeHead(204,{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'content-type'});return res.end();}
+  if (req.url!=='/v1/chat/completions') {res.writeHead(404);return res.end();}
   let data='';
   for await(const chunk of req) data+=chunk;
   const body=JSON.parse(data);
   const items=body.messages[1].content.split('\n').map(row=>JSON.parse(row));
+  if (items.some(r=>r[1]==='未登録のモデル')) {
+    res.writeHead(404,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'});
+    return res.end(JSON.stringify({error:{code:'model_not_found',message:'sk-test-secret'}}));
+  }
   sent.push(...items.map(r=>r[1]));
   res.writeHead(200,{'Content-Type':'text/event-stream','Access-Control-Allow-Origin':'*'});
   for (const [i,text] of items) {
@@ -30,7 +35,7 @@ async function run() {
     const options=await ctx.newPage();
     await options.goto('chrome-extension://'+origin+'/options.html');
     await options.waitForSelector('#stats:not(:empty)');
-    await sw.evaluate(port=>chrome.storage.local.set({ai:true,debug:true,count:1,endpoint:'http://127.0.0.1:'+port+'/v1/chat/completions'}),server.address().port);
+    await sw.evaluate(port=>chrome.storage.local.set({ai:true,debug:true,count:1,endpoint:'http://127.0.0.1:'+port+'/v1/'}),server.address().port);
     const page=await ctx.newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror',e=>console.log(e.message));
@@ -95,6 +100,20 @@ async function run() {
     await page.waitForFunction(()=>document.querySelector('input').value==='私のコメント');
     assert.equal(sent.filter(t=>t==='我的评论').length,2);
     assert.equal(sent.filter(t=>t==='生放送だね').length,1);
+    await options.waitForFunction(()=>document.querySelector('#logs').textContent.includes('自动补全=true'));
+    await page.evaluate(()=>{
+      const p=document.createElement('p');
+      p.textContent='未登録のモデル';
+      document.body.prepend(p);
+    });
+    await options.waitForFunction(()=>document.querySelector('#logs').textContent.includes('ModelNotFound'));
+    const logText=await options.locator('#logs').innerText();
+    assert.match(logText,/HTTP 404/);
+    assert.doesNotMatch(logText,/sk-test-secret|未登録のモデル/);
+    assert.doesNotMatch(logText,/我的评论|生放送だね|今日の記事/);
+    const [download]=await Promise.all([options.waitForEvent('download'),options.locator('#exportLogs').click()]);
+    assert.equal(download.suggestedFilename(),'niconico-debug.jsonl');
+    assert.equal(await download.failure(),null);
     console.log('Browser checks passed');
   } finally {await ctx.close();}
 }

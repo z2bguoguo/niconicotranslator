@@ -9,9 +9,15 @@ chrome.storage.local.get(defaults).then(data=>{
   for (const [id,value] of Object.entries(data)) {
     byId(id)[typeof value==='boolean'?'checked':'value']=value;
   }
+  preview();
   stats();
+  showLogs();
 });
-byId('endpoint').oninput=()=>{byId('key').value='';};
+function preview() {
+  try {byId('preview').textContent='实际请求地址　'+apiURL(byId('endpoint').value.trim()).href;}
+  catch {byId('preview').textContent='请填写有效的接口地址';}
+}
+byId('endpoint').oninput=()=>{byId('key').value='';preview();};
 byId('prefs').onsubmit=async e=>{
   e.preventDefault();
   const cfg={};
@@ -32,9 +38,12 @@ byId('prefs').onsubmit=async e=>{
 byId('download').onclick=async()=>{
   const keys=(await transaction('missing','readonly',s=>s.getAllKeys())).result;
   const data=JSON.stringify(Object.fromEntries(keys.map(t=>[t,localize(t)??''])),null,2);
+  download(data,'niconico-missing.json','application/json');
+};
+function download(data,name,type) {
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
-  a.download='niconico-missing.json'; a.click();
+  a.href=URL.createObjectURL(new Blob([data],{type}));
+  a.download=name; a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 for (const name of ['cache','missing']) {
@@ -44,5 +53,24 @@ for (const name of ['cache','missing']) {
     stats();
   };
 }
-chrome.storage.onChanged.addListener(stats);
+const labels={kind:'来源',items:'条数',merged:'合并',cacheHits:'缓存命中',online:'在线',cooldown:'冷却秒数',
+  id:'批次',model:'模型',path:'路径',autoCompleted:'自动补全',direction:'目标语言',thinking:'推理',
+  ms:'耗时(ms)',status:'HTTP',delivered:'已返回',total:'总数',error:'错误'};
+async function showLogs() {
+  const {logs=[]}=await chrome.storage.session.get('logs');
+  byId('logs').textContent=logs.slice().reverse().map(({time,event,...fields})=>{
+    const values=Object.entries(fields).map(([k,v])=>(labels[k]||k)+'='+v).join('  ');
+    return new Date(time).toLocaleTimeString()+'  '+event+'  '+values;
+  }).join('\n')||'暂无运行日志';
+  byId('exportLogs').disabled=!logs.length;
+}
+byId('exportLogs').onclick=async()=>{
+  const {logs=[]}=await chrome.storage.session.get('logs');
+  download(logs.map(row=>JSON.stringify(row)).join('\n')+'\n','niconico-debug.jsonl','application/x-ndjson');
+};
+byId('clearLogs').onclick=()=>chrome.storage.session.remove('logs');
+chrome.storage.onChanged.addListener((changes,area)=>{
+  if (area==='session' && changes.logs) showLogs();
+  if (area==='local' || changes.error) stats();
+});
 setInterval(stats,5000);

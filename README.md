@@ -26,17 +26,22 @@
 1. 从 [Releases](https://github.com/z2bguoguo/niconicotranslator/releases) 下载 `niconico-translator-版本号.zip` 并解压到固定目录。也可[下载 main 分支](https://github.com/z2bguoguo/niconicotranslator/archive/refs/heads/main.zip)并使用其中的 `extension` 文件夹。
 2. 在 Chrome 地址栏打开 `chrome://extensions`，开启**开发者模式**，点击**加载已解压的扩展程序**，选择直接包含 `manifest.json` 的目录。
 3. 打开或刷新 Niconico。此时即可使用内置词典。点击 Chrome 工具栏的扩展图标打开设置。
-4. 需要翻译正文、弹幕、评论或草稿时，勾选**开启在线翻译**，填写完整接口地址、模型名称和 API Key。保存时允许访问接口所在域名。
+4. 需要翻译正文、弹幕、评论或草稿时，勾选**开启在线翻译**，填写基础地址或完整接口地址、模型名称和 API Key。保存时允许访问接口所在域名。
 5. 刷新已打开的页面。更新扩展时，用新版文件覆盖原目录并在扩展管理页点击重新加载。
 
 ### 接口配置
 
 需要支持 OpenAI Chat Completions 的流式 SSE 接口。公网服务使用 HTTPS，本机服务可使用 HTTP。以下两种地址任选其一，模型名按服务端实际部署填写。
 
-| 服务 | 完整接口地址示例 |
+| 服务 | 接口地址示例 |
 | --- | --- |
-| OpenAI 兼容服务 | `https://api.openai.com/v1/chat/completions` |
+| OpenAI 兼容服务 | `https://api.openai.com/v1` |
 | 本机推理服务 | `http://127.0.0.1:1234/v1/chat/completions` |
+
+地址可以填写到 `/v1` 或 `/compatible-mode/v1`，扩展会自动补上 `/chat/completions`。设置页显示实际请求地址。已有完整路径无需修改。遇到 HTTP 404 时，先核对路径，再检查服务商控制台中的模型 ID、工作空间和地域。
+
+**排查翻译问题**　开启调试模式并保存，刷新目标页后回到设置页查看运行日志。可查看请求批次、模型、接口路径、合并和缓存命中次数、首条译文耗时、HTTP 状态和成功条数。点击「导出日志 JSONL」可保存最近 300 条事件。日志在浏览器会话结束后清除，不记录域名、密钥、请求正文或原始响应。词条 JSON 会包含网页原文，分享日志时无需附上词条文件。
+
 
 默认向后预取 **20 秒弹幕**、**20 条评论**，每批最多 **64 条**。设为 0 可关闭对应的向后预取。接口按量计费时，可缩短窗口或关闭不需要的翻译范围。推理控制会按常见模型名称尝试关闭思考，实际支持取决于服务商。如果出现 HTTP 400，可先改用兼容模式。
 

@@ -12,8 +12,9 @@ test('duplicate jobs across tabs, early delivery, persistent lookup and draft is
     return {addListener:fn=>callbacks.push(fn),fire:msg=>callbacks.forEach(fn=>fn(msg))};
   }
   const onConnect=signal();
+  const session={};
   const chrome={
-    storage:{local:{setAccessLevel(){},async get(cfg){return {...cfg,ai:true,debug:true};}},onChanged:signal(),session:{set(){}}},
+    storage:{local:{setAccessLevel(){},async get(cfg){return {...cfg,ai:true,debug:true};}},onChanged:signal(),session:{async get(){return session;},async set(data){Object.assign(session,data);}}},
     action:{onClicked:signal()},runtime:{onConnect}
   };
   let complete;
@@ -68,6 +69,9 @@ test('duplicate jobs across tabs, early delivery, persistent lookup and draft is
   await wait(220);
   assert.deepEqual(c.messages,['译番組','译个人草稿']);
   assert.equal(calls.length,2);
+  assert.ok(session.logs.some(row=>row.cacheHits===1));
+  assert.ok(session.logs.some(row=>row.delivered===2));
+  assert.doesNotMatch(JSON.stringify(session.logs),/个人草稿|記事|番組|未登録/);
   assert.deepEqual([...missing.keys()],['未登録']);
   assert.deepEqual([...cache.keys()],['zh:記事','zh:番組']);
 });

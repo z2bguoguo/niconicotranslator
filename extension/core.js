@@ -9,8 +9,32 @@ function apiURL(value) {
   if (url.username || url.password || url.hash || url.search ||
       (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname))))
     throw Error('请使用 HTTPS 或本机 HTTP 接口，不要在地址中附加密钥或参数');
+  const path=url.pathname.replace(/\/+$/,'');
+  if (!path) url.pathname='/v1/chat/completions';
+  else if (/\/v\d+(?:\.\d+)?$/i.test(path)) url.pathname=path+'/chat/completions';
+  else if (/\/compatible-mode$/i.test(path)) url.pathname=path+'/v1/chat/completions';
   return url;
 }
+
+// Only classify server errors. Raw server messages can echo the key or prompt.
+function httpProblem(status,body) {
+  const err=body?.error || body;
+  const code=String(err?.code || err?.Code || err?.type || '');
+  const message=String(err?.message || err?.Message || '');
+  let tip=({
+    400:'请检查模型参数，尝试将推理控制切换为兼容模式',
+    401:'请检查 API Key 是否有效、是否与接口地域一致',
+    403:'请检查工作空间和模型权限',
+    404:'请核对接口路径、模型名称和地域',
+    429:'请检查调用频率和可用额度'
+  })[status] || (status>=500?'服务端异常，请稍后重试':'请求失败');
+  if (status===404 && /model[._ -]?not[._ -]?found|model.{0,120}(?:not exist|not found|not available|not support|no access)|模型.{0,60}(?:不存在|未开通)/i.test(code+' '+message))
+    tip='ModelNotFound，请核对模型 ID、地域和工作空间的模型权限';
+  else if (status===404 && /invalid[._ -]?(url|path)|route not found|cannot post|no route/i.test(code+' '+message))
+    tip='找不到接口路径，请检查实际请求地址';
+  return 'HTTP '+status+' · '+tip;
+}
+
 
 function payload(cfg, items, draft) {
   const body = {model:cfg.model, stream:true, messages:[
