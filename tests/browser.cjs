@@ -61,10 +61,11 @@ async function run() {
     await page.evaluate(()=>fetch('https://nv-comment.nicovideo.jp/v1/threads').then(res=>res.json()));
     await page.waitForFunction(()=>document.querySelector('h1').textContent==='视频' && document.querySelectorAll('p')[1].textContent==='译今日の記事');
     await page.waitForFunction(()=>document.querySelectorAll('.comment-text')[1].textContent==='译次の行');
-    await page.waitForFunction(()=>{
-      const c=document.querySelector('canvas').getContext('2d');
-      return c.measureText('面白いね').width===c.measureText('译面白いね').width;
-    });
+    // Compute the reference outside the player. Drawing it inside the player
+    // would make the mock translation itself a new incoming comment.
+    const expected=await page.evaluate(()=>document.createElement('canvas').getContext('2d').measureText('译面白いね').width);
+    await page.waitForFunction(width=>document.querySelector('canvas').getContext('2d').measureText('面白いね').width===width,expected);
+    assert(!sent.includes('译面白いね'));
     assert.equal(sent.filter(t=>t==='今日の記事').length,1);
     assert.equal(sent.filter(t=>t==='面白いね').length,1);
     assert(!sent.some(t=>/秘密|我的评论|未来|最後/.test(t)));
