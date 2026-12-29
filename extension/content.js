@@ -55,6 +55,7 @@
       if (value) cache.set(text,value);
       else cache.set(text,{retry:Date.now()+60000});
       if (value) for (const fn of callbacks||[]) fn(value);
+      if (value && bodies.has(text) && !rendered.has(text)) draw(text,value);
     });
     port.onDisconnect.addListener(()=>{
       for (const fn of drafts.values()) fn(null,'连接中断');
@@ -82,8 +83,19 @@
     }
     waiting.get(text).add(fn);
   }
+  const synced=syncedComments();
+  let nativeAt=-Infinity, syncTimer;
+  document.addEventListener('nico-native-frame',()=>{
+    nativeAt=performance.now();
+    synced.stop();
+  });
   function draw(text,value) {
-    if (cfg.bullet && !unsafePage()) emit('nico-render',[text,value]);
+    if (!cfg.bullet || unsafePage()) return;
+    rendered.set(text,value);
+    emit('nico-render',[text,value]);
+    if (timeline.length && cfg.fallback) syncTimer ??= setTimeout(()=>{
+      syncTimer=null;lastTick=null;tick();
+    },50);
   }
   function translateNode(node,attr='') {
     const el=attr?node:node.parentElement;
@@ -158,7 +170,7 @@
         const raw=node.data, text=raw.trim();
         if (changed.get(node)?.['']===raw) continue;
         request(text,cfg.comments?'comments':'bullet',value=>{
-          if (live) draw(text,value);
+          if (live || bodies.has(text)) draw(text,value);
           if (cfg.comments && node.data===raw && safe(el) && node.parentElement===el) {
             const out=raw.replace(text,()=>value);
             changed.set(node,{'':out}); node.data=out;
@@ -228,7 +240,7 @@
     while (walker.nextNode()) if (walker.currentNode.nodeType===3) translateNode(walker.currentNode);
   }
   function reset() {
-    rendered.clear();lastTick=null;observer.disconnect(); visible.clear(); pageNodes.clear(); rows.clear();
+    synced.stop();rendered.clear();lastTick=null;observer.disconnect(); visible.clear(); pageNodes.clear(); rows.clear();
     document.querySelectorAll('button[data-nico-ui]').forEach(b=>b.remove());
   }
   function route() {
@@ -241,7 +253,7 @@
     if (!Array.isArray(e.detail) || unsafePage()) return;
     for (const row of e.detail) {
       if (Array.isArray(row) && Number.isFinite(row[0]) && typeof row[1]==='string') {
-        timeline.push(row); bodies.add(row[1]);
+        timeline.push([row[0],row[1],Array.isArray(row[2])?row[2].filter(c=>typeof c==='string'):[]]); bodies.add(row[1]);
       }
     }
     timeline.sort((a,b)=>a[0]-b[0]);
@@ -251,24 +263,25 @@
     const t=e.detail;
     if (cfg?.bullet && typeof t==='string') request(t,'bullet',v=>draw(t,v));
   });
-  const rendered=new Set();
+  const rendered=new Map();
   function tick() {
     route();
-    if (!cfg.bullet || !timeline.length || unsafePage() || document.hidden) return;
+    if (!cfg.bullet || !timeline.length || unsafePage() || document.hidden) return synced.stop();
     const video=document.querySelector('video[data-name=video-content]')||document.querySelector('video');
-    if (!video) return;
+    if (!video) return synced.stop();
     const now=video.currentTime;
-    if (lastTick!==null && Math.abs(now-lastTick)<0.5) return;
+    if (lastTick!==null && Math.abs(now-lastTick)<0.2 && !video.paused) return;
     lastTick=now;
     let lo=0,hi=timeline.length;
     while (lo<hi) {
       const mid=(lo+hi)>>1;
-      if (timeline[mid][0]<now-1) lo=mid+1;
+      if (timeline[mid][0]<now-4) lo=mid+1;
       else hi=mid;
     }
+    if (cfg.fallback && !live && performance.now()-nativeAt>1300) synced.sync(video,timeline,lo,rendered);
     for (;lo<timeline.length && timeline[lo][0]<=now+cfg.seconds;lo++) {
       const text=timeline[lo][1];
-      if (!rendered.has(text)) request(text,'bullet',v=>{rendered.add(text);draw(text,v);});
+      if (!rendered.has(text) && !waiting.has(text)) request(text,'bullet',v=>draw(text,v));
     }
   }
   const roots=new Set();
@@ -294,7 +307,8 @@
   document.addEventListener('seeked',e=>{
     if (cfg && e.target instanceof HTMLVideoElement) { lastTick=null; tick(); }
   },true);
-  setInterval(()=>{if(cfg) tick();},500);
+  document.addEventListener('play',()=>{if(cfg){lastTick=null;tick();}},true);
+  setInterval(()=>{if(cfg) tick();},300);
   setInterval(()=>{
     for (const el of pageNodes.keys()) if (!el.isConnected) {
       observer.unobserve(el);visible.delete(el);pageNodes.delete(el);

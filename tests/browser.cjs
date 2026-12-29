@@ -22,6 +22,8 @@ const server=http.createServer(async(req,res)=>{
     res.write('data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\n');
     await new Promise(r=>setTimeout(r,60));
   }
+  if (body.stream_options?.include_usage)
+    res.write('data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}\n\n');
   res.end('data: [DONE]\n\n');
 });
 async function run() {
@@ -75,6 +77,37 @@ async function run() {
     assert.equal(sent.filter(t=>t==='面白いね').length,1);
     assert(!sent.some(t=>/秘密|我的评论|未来|最後/.test(t)));
     assert.equal(await page.locator('button[data-nico-ui]').count(),1);
+    // A new translation must repaint the current frame without another draw call.
+    await page.evaluate(()=>{
+      const ctx=document.querySelector('canvas').getContext('2d');
+      ctx.font='18px sans-serif';
+      ctx.fillText('画面の途中',10,25);
+      window.firstFrame=ctx.canvas.toDataURL();
+    });
+    await page.waitForFunction(()=>document.querySelector('canvas').toDataURL()!==window.firstFrame);
+    assert.equal(sent.filter(t=>t==='画面の途中').length,1);
+    // Move a pre-rasterized sprite. Its current and subsequent frames must change.
+    await page.evaluate(()=>{
+      const ctx=document.querySelector('canvas').getContext('2d');
+      const sprite=document.createElement('canvas');
+      sprite.width=170; sprite.height=40;
+      const src=sprite.getContext('2d');
+      src.font='18px sans-serif';
+      src.fillText('動いているよ',0,22);
+      window.moveSprite=x=>{ctx.clearRect(0,0,300,150);ctx.drawImage(sprite,x,0);};
+      window.moveSprite(80);
+      window.moveSprite(50);
+      window.secondFrame=ctx.canvas.toDataURL();
+    });
+    await page.waitForFunction(()=>document.querySelector('canvas').toDataURL()!==window.secondFrame);
+    assert(await page.evaluate(()=>{
+      const ctx=document.querySelector('canvas').getContext('2d');
+      const pixels=x=>ctx.getImageData(x,0,170,40).data.join(',');
+      const before=pixels(50);
+      window.moveSprite(20);
+      return before===pixels(20) && ctx.getImageData(20,0,170,40).data.some(v=>v>0);
+    }));
+    assert.equal(sent.filter(t=>t==='動いているよ').length,1);
     await page.locator('button[data-nico-ui]').click();
     await page.waitForFunction(()=>document.querySelector('textarea').value==='私のコメント');
     // Use native media state shared with the isolated content script.
@@ -92,7 +125,21 @@ async function run() {
     assert.equal(sent.filter(t=>t==='今日の記事').length,1);
     await options.reload();
     await options.waitForSelector('#stats:not(:empty)');
+    await options.waitForFunction(()=>document.querySelector('#tokens tr:last-child td:last-child').textContent==='12');
     assert.match(await options.locator('#stats').innerText(),/待补词条 1 条/);
+    await page.evaluate(async()=>{
+      await fetch('https://nv-comment.nicovideo.jp/v1/threads');
+      const video=document.querySelector('video');
+      video.currentTime=6;
+      video.dispatchEvent(new Event('seeked'));
+    });
+    await page.waitForFunction(()=>document.querySelector('[data-nico-ui=synced]')?.textContent.includes('译面白いね'));
+    await page.evaluate(()=>{
+      const video=document.querySelector('video');
+      video.currentTime=16;
+      video.dispatchEvent(new Event('seeked'));
+    });
+    await page.waitForFunction(()=>!document.querySelector('[data-nico-ui=synced]') && document.querySelector('canvas').style.visibility!=='hidden');
     await page.goto('https://live.nicovideo.jp/watch/lv2');
     await page.waitForFunction(()=>document.querySelector('.comment-text').textContent==='译生放送だね');
     await page.locator('input[name=comment]').fill('我的评论');

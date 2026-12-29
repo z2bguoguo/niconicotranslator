@@ -9,6 +9,7 @@ input:not([type=checkbox]),select,button{font:inherit;padding:9px;border:1px sol
 input:not([type=checkbox]),select{display:block;width:100%;margin:4px 0 12px}input[type=checkbox]{accent-color:#066bba;vertical-align:middle;width:17px;height:17px}
 button{cursor:pointer;padding:8px 16px;margin:3px 4px 3px 0}button:hover{background:#edf5ff}button[type=submit]{background:#096bb7;color:white}
 footer{position:sticky;bottom:8px;box-shadow:0 4px 24px #1232}output{color:#075b99}#error{color:#b24516}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:9px 4px;border-bottom:1px solid #e3ebf3}th:first-child{text-align:left}td:last-child{font-weight:700;color:#096bb7}
 </style></head>
 <body>
 <small>NICONICO TRANSLATOR　/　简体中文</small>
@@ -21,6 +22,8 @@ footer{position:sticky;bottom:8px;box-shadow:0 4px 24px #1232}output{color:#075b
 <label><input type="checkbox" id="comments"> 评论列表</label>
 <label><input type="checkbox" id="compose"> 显示「译为日语」</label>
 </div>
+<label><input type="checkbox" id="fallback"> 自动启用视频时间轴备用弹幕</label>
+<p>播放器无法直接替换文字时，使用已加载的时间轴显示滚动弹幕。备用层可能与原生排版及个人屏蔽规则不同，关闭后仅使用原生画布。</p>
 <p>只有手动点击按钮时才读取评论草稿。译文会填回原框，由你确认发送。</p>
 <div class="grid">
 <label>弹幕预取（秒）<input type="number" id="seconds" min="0" max="180" required></label>
@@ -39,6 +42,12 @@ footer{position:sticky;bottom:8px;box-shadow:0 4px 24px #1232}output{color:#075b
 <option value="qwen">enable_thinking = false</option><option value="deepseek">thinking.type = disabled</option>
 <option value="none">reasoning_effort = none</option></select></label>
 <small>如果接口拒绝额外参数，请选择兼容模式。更换接口时请重新填写密钥。</small><div id="error"></div></section>
+<section><h2>Token 用量</h2>
+<table><thead><tr><th>范围</th><th>输入</th><th>输出</th><th>合计</th></tr></thead><tbody id="tokens"></tbody></table>
+<p id="tokenDetails"></p>
+<small>按接口实际返回的用量统计，包含日语草稿。缓存命中不计费，未报告的批次不估算。今日按本机时间计算。</small>
+<div><button type="button" id="resetTokens">重置统计</button></div>
+</section>
 <section><h2>本地数据</h2>
 <label><input type="checkbox" id="debug"> 调试模式 · 记录运行日志和词典未收录的网页原文</label>
 <p>记录可能包含标题和正文，请在分享前检查。关闭开关后保留已有记录。</p>

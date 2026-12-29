@@ -29,8 +29,17 @@ function report(error='') {
   if (error) debug('错误',{error});
   chrome.storage.session.set({error});
 }
-chrome.storage.onChanged.addListener(async (_,area)=>{
-  if (area!=='local') return;
+let usageWrites=Promise.resolve();
+function recordUsage(usage) {
+  usageWrites=usageWrites.then(async()=>{
+    const {tokenStats}=await chrome.storage.local.get('tokenStats');
+    await chrome.storage.local.set({tokenStats:addUsage(tokenStats,usage)});
+  }).catch(()=>report('Token 统计写入失败'));
+  return usageWrites;
+}
+const noUsageOption=new Set();
+chrome.storage.onChanged.addListener(async (changes,area)=>{
+  if (area!=='local' || !Object.keys(changes).some(k=>Object.hasOwn(defaults,k))) return;
   config=await chrome.storage.local.get(defaults);
   blocked=0;
   report();
@@ -39,8 +48,8 @@ chrome.storage.onChanged.addListener(async (_,area)=>{
   for (const port of ports) configure(port);
 });
 function configure(port) {
-  const {ai,debug,seconds,count,page,comments,bullet,compose}=config;
-  port.postMessage({settings:{ai,debug,seconds,count,page,comments,bullet,compose}});
+  const {ai,debug,seconds,count,page,comments,bullet,fallback,compose}=config;
+  port.postMessage({settings:{ai,debug,seconds,count,page,comments,bullet,fallback,compose}});
 }
 function finish(job, value, error) {
   if (pending.get(job.id)!==job) return;
@@ -138,7 +147,7 @@ async function translate(batch,cfg) {
   const timeout=setTimeout(()=>controller.abort(),90000);
   let failure='模型未返回有效译文，请检查 SSE 和 JSONL 输出';
   const id=++batchId, start=Date.now();
-  let status=0, delivered=0, problem='';
+  let status=0, delivered=0, problem='', usage=null, accepted=false;
   try {
     const url=apiURL(cfg.endpoint);
     const body=payload(cfg,batch.map(j=>j.text),batch[0].draft);
@@ -146,20 +155,34 @@ async function translate(batch,cfg) {
       thinking:body.enable_thinking===false?'enable_thinking=false':body.thinking?.type||body.reasoning_effort||'default'});
     const headers={'Content-Type':'application/json'};
     if (cfg.key) headers.Authorization='Bearer '+cfg.key;
-    const res=await fetch(url,{method:'POST',redirect:'error',credentials:'omit',headers,
+    const send=()=>fetch(url,{method:'POST',redirect:'error',credentials:'omit',headers,
       signal:controller.signal,body:JSON.stringify(body)});
+    const capability=JSON.stringify([url.href,cfg.model]);
+    if (noUsageOption.has(capability)) delete body.stream_options;
+    let res=await send();
+    if (!res.ok) {
+      const detail=await res.json().catch(()=>null);
+      if ([400,422].includes(res.status) && body.stream_options &&
+          /stream_options|include_usage/i.test(JSON.stringify(detail))) {
+        delete body.stream_options;
+        noUsageOption.add(capability);
+        debug('接口不支持流式用量参数，移除后重试',{id});
+        res=await send();
+      } else problem=httpProblem(res.status,detail);
+    }
     status=res.status;
     if (!res.ok) {
-      problem=httpProblem(status,await res.json().catch(()=>null));
+      problem ||= httpProblem(status,await res.json().catch(()=>null));
       throw Error(problem);
     }
+    accepted=true;
     await decode(res.body,(i,value)=>{
       const job=batch[i];
       if (!job || pending.get(job.id)!==job || cfg!==config) return;
       if (++delivered===1) debug('首条译文',{id,ms:Date.now()-start});
       if (!job.draft) transaction('cache','readwrite',s=>{s.put(value,job.id);}).catch(()=>report('缓存空间不足或写入失败'));
       finish(job,value);
-    });
+    },counts=>{usage=counts;});
     if (batch.some(job=>pending.get(job.id)===job)) report(failure);
     else if (cfg===config) report();
   } catch(e) {
@@ -169,6 +192,10 @@ async function translate(batch,cfg) {
       blocked=Date.now()+30000;
     }
   } finally {
+    if (accepted) {
+      if (cfg===config) debug('Token 用量',{id,...(usage||{usage:'服务未返回'})});
+      recordUsage(usage);
+    }
     if (cfg===config) debug('批次结束',{id,status,delivered,total:batch.length,ms:Date.now()-start,
       ...(delivered<batch.length?{error:failure}:{})});
     clearTimeout(timeout);

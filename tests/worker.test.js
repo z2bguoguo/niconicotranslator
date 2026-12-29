@@ -12,9 +12,10 @@ test('duplicate jobs across tabs, early delivery, persistent lookup and draft is
     return {addListener:fn=>callbacks.push(fn),fire:msg=>callbacks.forEach(fn=>fn(msg))};
   }
   const onConnect=signal();
-  const session={};
+  const session={}, local={};
   const chrome={
-    storage:{local:{setAccessLevel(){},async get(cfg){return {...cfg,ai:true,debug:true};}},onChanged:signal(),session:{async get(){return session;},async set(data){Object.assign(session,data);}}},
+    storage:{local:{setAccessLevel(){},async get(cfg){return typeof cfg==='string'?local:{...cfg,ai:true,debug:true};},
+      async set(data){Object.assign(local,data);chrome.storage.onChanged.fire(data);}},onChanged:signal(),session:{async get(){return session;},async set(data){Object.assign(session,data);}}},
     action:{onClicked:signal()},runtime:{onConnect}
   };
   let complete;
@@ -39,6 +40,7 @@ test('duplicate jobs across tabs, early delivery, persistent lookup and draft is
           const content=JSON.stringify([i,'译'+text])+'\n';
           c.enqueue(Buffer.from('data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\n'));
         }
+        c.enqueue(Buffer.from('data: {"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}}\n\n'));
         c.close();
       }});
       return {ok:true,body:stream};
@@ -69,6 +71,8 @@ test('duplicate jobs across tabs, early delivery, persistent lookup and draft is
   await wait(220);
   assert.deepEqual(c.messages,['译番組','译个人草稿']);
   assert.equal(calls.length,2);
+  assert.equal(local.tokenStats.all.total,20);
+  assert.equal(local.tokenStats.all.requests,2);
   assert.ok(session.logs.some(row=>row.cacheHits===1));
   assert.ok(session.logs.some(row=>row.delivered===2));
   assert.doesNotMatch(JSON.stringify(session.logs),/个人草稿|記事|番組|未登録/);

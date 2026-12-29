@@ -1,5 +1,30 @@
 const byId=id=>document.getElementById(id);
+async function showTokens() {
+  const {tokenStats:s}=await chrome.storage.local.get('tokenStats');
+  const tbody=byId('tokens');
+  const fmt=n=>n==null?'—':n.toLocaleString('zh-CN');
+  const all=s?.all;
+  const entries=[['今日',s?.date===dayKey()?s.today:null],['累计',all],['上一批',s?.last]];
+  tbody.replaceChildren(...entries.map(([name,row])=>{
+    const tr=document.createElement('tr');
+    const th=document.createElement('th');
+    th.textContent=name;
+    tr.append(th);
+    for (const field of ['input','output','total']) {
+      const td=document.createElement('td');
+      td.textContent=fmt(row?row[field]:name==='上一批'?null:0);
+      tr.append(td);
+    }
+    return tr;
+  }));
+  byId('tokenDetails').textContent='累计 '+(all?.requests||0)+' 批 · 未报告 '+(all?.missing||0)+' 批 · 明细不全 '+(all?.partial||0)+' 批'+
+    (all?.cached?' · 其中缓存输入 '+fmt(all.cached):'')+(all?.reasoning?' · 其中推理 '+fmt(all.reasoning):'');
+}
+byId('resetTokens').onclick=async()=>{
+  if (confirm('清空今日和累计 Token 统计？译文缓存会保留。')) await chrome.storage.local.remove('tokenStats');
+};
 async function stats() {
+  showTokens();
   const count=async name=>(await transaction(name,'readonly',s=>s.count())).result;
   byId('stats').textContent='译文 '+await count('cache')+' 条　·　待补词条 '+await count('missing')+' 条';
   const {error}=await chrome.storage.session.get('error');
@@ -53,7 +78,7 @@ for (const name of ['cache','missing']) {
     stats();
   };
 }
-const labels={kind:'来源',items:'条数',merged:'合并',cacheHits:'缓存命中',online:'在线',cooldown:'冷却秒数',
+const labels={input:'输入',output:'输出',cached:'缓存输入',reasoning:'推理用量',usage:'用量',kind:'来源',items:'条数',merged:'合并',cacheHits:'缓存命中',online:'在线',cooldown:'冷却秒数',
   id:'批次',model:'模型',path:'路径',autoCompleted:'自动补全',direction:'目标语言',thinking:'推理',
   ms:'耗时(ms)',status:'HTTP',delivered:'已返回',total:'总数',error:'错误'};
 async function showLogs() {
